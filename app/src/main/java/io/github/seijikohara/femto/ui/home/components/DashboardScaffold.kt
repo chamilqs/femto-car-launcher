@@ -1,6 +1,7 @@
 package io.github.seijikohara.femto.ui.home.components
 
 import android.location.Location
+import android.os.Build
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -213,8 +214,14 @@ internal fun DashboardScaffold(
         modifier =
             Modifier
                 .fillMaxSize()
-                .hazeSource(hazeState)
-                .routeOverviewPart(overviewHost.partBounds, RouteOverviewPart.MAP),
+                // Only capture the map as a Haze blur source where RenderEffect blur runs (API 31+).
+                .then(
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        Modifier.hazeSource(hazeState)
+                    } else {
+                        Modifier
+                    },
+                ).routeOverviewPart(overviewHost.partBounds, RouteOverviewPart.MAP),
         recenterNonce = camera.recenterNonce,
         online = online,
         onFollowChange = { camera.following = it },

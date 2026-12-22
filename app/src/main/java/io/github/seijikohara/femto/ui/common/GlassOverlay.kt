@@ -1,6 +1,8 @@
 package io.github.seijikohara.femto.ui.common
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.preferKeepClear
 import androidx.compose.material3.MaterialTheme
@@ -68,8 +70,14 @@ internal fun Modifier.glassEffect(
     blurRadius: Dp,
     tintScale: Int,
 ): Modifier {
-    val tintAlpha = glassTintAlpha(tintScale)
     val surfaceColor = MaterialTheme.colorScheme.surface
+    // Haze falls back to a boosted scrim without RenderEffect (API < 31). Drawing
+    // that scrim directly skips per-frame backdrop sampling and node bookkeeping
+    // on older head units while keeping the same translucent surface look.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        return background(surfaceColor.copy(alpha = fallbackGlassTintAlpha(tintScale, blurRadius)))
+    }
+    val tintAlpha = glassTintAlpha(tintScale)
     return hazeBlur(
         input = HazeInput.Sources(hazeState),
         style =
@@ -188,6 +196,15 @@ internal fun GlassPanelSurface(
  * mapping is unit-testable without Compose.
  */
 internal fun glassTintAlpha(tintPercent: Int): Float = (tintPercent / 100f).coerceIn(0f, 1f)
+
+/**
+ * Resolve the scrim tint alpha used when platform RenderEffect blur is
+ * unavailable (API < 31), matching Haze's fallback alpha boost for [blurRadius].
+ */
+internal fun fallbackGlassTintAlpha(
+    tintPercent: Int,
+    blurRadius: Dp,
+): Float = (glassTintAlpha(tintPercent) * (1f + blurRadius.value.coerceAtLeast(0f) / 72f)).coerceIn(0f, 1f)
 
 /**
  * Resolve the shadow-colour alpha from the user's intensity [intensityPercent]

@@ -221,14 +221,17 @@ android {
 
     buildTypes {
         release {
-            // Null when no env-driven keystore is present, leaving the release build
+            // Null when no env-driven keystore is present, leaving the upstream release build
             // unsigned for local contributors; CI attaches the "release" config above.
-            signingConfig = signingConfigs.findByName("release")
-            // Intentionally unminified: the launcher is a small, reflection-light app
-            // and keeping R8 off removes a class of release-only stripping bugs. The
-            // keep rules in proguard-rules.pro stay R8-ready so this flag can flip to
-            // true later without a separate audit.
-            isMinifyEnabled = false
+            // Nougat release builds fall back to the local debug key so they can update
+            // existing API 25 test installs without losing settings.
+            signingConfig =
+                signingConfigs.findByName("release")
+                    ?: signingConfigs.getByName("debug").takeIf { nougat }
+            // Upstream keeps R8 off; Nougat enables R8 + resource shrinking to cut DEX size,
+            // startup time, and memory pressure on 32-bit Android 7.1.1 head units.
+            isMinifyEnabled = nougat
+            isShrinkResources = nougat
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

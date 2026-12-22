@@ -1,5 +1,6 @@
 package io.github.seijikohara.femto.ui.common
 
+import androidx.compose.ui.unit.dp
 import org.junit.Test
 import kotlin.test.assertEquals
 
@@ -23,5 +24,13 @@ class GlassOverlayTest {
         assertEquals(1f, glassShadowAlpha(100), 0.0001f)
         assertEquals(1f, glassShadowAlpha(150), 0.0001f)
         assertEquals(0f, glassShadowAlpha(-20), 0.0001f)
+    }
+
+    @Test
+    fun `fallbackGlassTintAlpha boosts tint by blur radius and clamps`() {
+        assertEquals(0.5f, fallbackGlassTintAlpha(50, 0.dp), 0.0001f)
+        assertEquals(0.5f * (1f + 16f / 72f), fallbackGlassTintAlpha(50, 16.dp), 0.0001f)
+        assertEquals(1f, fallbackGlassTintAlpha(90, 16.dp), 0.0001f)
+        assertEquals(0f, fallbackGlassTintAlpha(0, 16.dp), 0.0001f)
     }
 }

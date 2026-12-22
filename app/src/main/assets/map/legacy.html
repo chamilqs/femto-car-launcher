@@ -1,69 +1,165 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https://tile.openstreetmap.org">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https://tile.openstreetmap.org data:">
+<link rel="icon" href="data:,">
 <style>
 body { margin:0; overflow:hidden; background:#e7e7e7 }
-canvas, img { position:absolute }
-#pin { position:absolute; width:22px; height:22px; margin:-14px; border-radius:50%;
-       border:3px solid white; box-shadow:0 2px 6px #555 }
+#tiles { position:absolute; left:0; top:0; will-change:transform }
+#tiles img, #route { position:absolute; left:0; top:0 }
+#tiles img { -webkit-user-select:none; user-select:none; pointer-events:none }
+#pin { position:absolute; left:0; top:0; width:22px; height:22px; margin:-14px; border-radius:50%;
+       border:3px solid white; box-shadow:0 2px 6px #555; will-change:transform }
 </style>
-<div id="tiles"></div><canvas id="route"></canvas><div id="pin" hidden></div>
+<div id="tiles"></div><canvas id="route" hidden></canvas><div id="pin" hidden></div>
 <script>
 // ES5 for pre-module Android WebView. Only fetch visible tiles, using WebView's HTTP cache.
 var layer = document.getElementById('tiles'), pin = document.getElementById('pin');
-var route = document.getElementById('route'), camera, line, images = {};
+var route = document.getElementById('route'), ctx = null;
+var camera, line, images = {}, tileLevel = -1, tileSize = 0, originX = 0, originY = 0;
+var lastTx = null, lastTy = null, lastPinX = null, lastPinY = null, lastPinColor = '';
+var lastW = 0, lastH = 0, lastRange = '', lastCameraKey = '', tileReported = false;
+var routeDirty = false, rafId = 0;
+function setTransform(el, x, y) {
+    var t = 'translate3d(' + x + 'px,' + y + 'px,0)';
+    el.style.webkitTransform = t;
+    el.style.transform = t;
+}
 function project(lat, lon, world) {
     var rad = Math.min(85.0511, Math.max(-85.0511, lat)) * Math.PI / 180;
     return [(lon + 180) / 360 * world, (1 - Math.log(Math.tan(Math.PI / 4 + rad / 2)) / Math.PI) * world / 2];
 }
+function clearTiles() {
+    layer.innerHTML = '';
+    images = {};
+    lastRange = '';
+}
 function draw() {
+    rafId = 0;
     if (!camera) return;
     var w = innerWidth, h = innerHeight, a = camera;
-    var x = w * (0.5 + Math.min(.25, a[8]/2) - Math.min(.25, a[7]/2));
-    var y = h * (0.5 + Math.min(.32, .5-a[6]) * a[5]/100);
-    var level = Math.min(19, Math.max(1, Math.round(a[3])+1)), n = Math.pow(2,level);
-    var size = 512 * Math.pow(2, a[3]-level), world = n * size;
-    var center = project(a[0],a[1],world), left = center[0]-x, top = center[1]-y;
-    var visible = {};
-    for (var i = Math.floor(left/size); i*size < left+w; i++) {
-        for (var j = Math.max(0,Math.floor(top/size)); j < n && j*size < top+h; j++) {
-            var key = level+'/'+i+'/'+j, img = images[key];
-            if (!img) {
-                img = new Image();
-                img.onload = function(){ femtoBridge.onMapEvent('tile',''); };
-                img.onerror = function(){ femtoBridge.onMapEvent('error','Raster tile unavailable'); };
-                img.src = 'https://tile.openstreetmap.org/'+level+'/'+((i%n+n)%n)+'/'+j+'.png';
-                layer.appendChild(img);
+    var x = Math.round(w * (0.5 + Math.min(.25, a[8] / 2) - Math.min(.25, a[7] / 2)));
+    var y = Math.round(h * (0.5 + Math.min(.32, .5 - a[6]) * a[5] / 100));
+    var level = Math.min(19, Math.max(1, Math.round(a[3]) + 1)), n = Math.pow(2, level);
+    var size = 512 * Math.pow(2, a[3] - level), world = n * size;
+    var center = project(a[0], a[1], world), left = center[0] - x, top = center[1] - y;
+    var zoomChanged = level !== tileLevel || Math.abs(size - tileSize) > 0.5;
+    if (zoomChanged) {
+        clearTiles();
+        tileLevel = level;
+        tileSize = size;
+        originX = Math.floor(left);
+        originY = Math.floor(top);
+        lastTx = lastTy = null;
+    }
+    var tx = Math.round(originX - left), ty = Math.round(originY - top);
+    var moved = tx !== lastTx || ty !== lastTy || w !== lastW || h !== lastH || zoomChanged;
+    if (moved) {
+        setTransform(layer, tx, ty);
+        lastTx = tx;
+        lastTy = ty;
+        var minI = Math.floor(left / size), maxI = Math.floor((left + w) / size);
+        var minJ = Math.max(0, Math.floor(top / size)), maxJ = Math.min(n - 1, Math.floor((top + h) / size));
+        var rangeKey = level + ':' + minI + ':' + maxI + ':' + minJ + ':' + maxJ;
+        if (rangeKey !== lastRange) {
+            lastRange = rangeKey;
+            var tilePx = Math.ceil(size);
+            for (var i = minI; i <= maxI; i++) {
+                for (var j = minJ; j <= maxJ; j++) {
+                    var key = level + '/' + i + '/' + j;
+                    if (!images[key]) {
+                        var img = new Image();
+                        img.onload = function(){
+                            if (!tileReported) {
+                                tileReported = true;
+                                femtoBridge.onMapEvent('tile', '');
+                            }
+                        };
+                        img.onerror = function(){ femtoBridge.onMapEvent('error', 'Raster tile unavailable'); };
+                        img.style.left = Math.round(i * size - originX) + 'px';
+                        img.style.top = Math.round(j * size - originY) + 'px';
+                        img.style.width = tilePx + 'px';
+                        img.style.height = tilePx + 'px';
+                        img.src = 'https://tile.openstreetmap.org/' + level + '/' + ((i % n + n) % n) + '/' + j + '.png';
+                        layer.appendChild(img);
+                        images[key] = { el: img, i: i, j: j };
+                    }
+                }
             }
-            img.style.left = Math.round(i*size-left)+'px';
-            img.style.top = Math.round(j*size-top)+'px';
-            img.width = img.height = size;
-            visible[key] = img;
+            var keys = Object.keys(images);
+            if (keys.length > 36) {
+                for (var idx = 0; idx < keys.length; idx++) {
+                    var entry = images[keys[idx]];
+                    if (entry.i < minI - 1 || entry.i > maxI + 1 || entry.j < minJ - 1 || entry.j > maxJ + 1) {
+                        layer.removeChild(entry.el);
+                        delete images[keys[idx]];
+                    }
+                }
+            }
         }
     }
-    Object.keys(images).forEach(function(k){ if (!visible[k]) layer.removeChild(images[k]); });
-    images = visible;
-    pin.hidden = false;
-    pin.style.left = x+'px';
-    pin.style.top = y+'px';
-    pin.style.background = a[9] || '#247ae5';
-    route.width = w;
-    route.height = h;
+    var pinColor = a[9] || '#247ae5';
+    if (pin.hidden) pin.hidden = false;
+    if (x !== lastPinX || y !== lastPinY) {
+        setTransform(pin, x, y);
+        lastPinX = x;
+        lastPinY = y;
+    }
+    if (pinColor !== lastPinColor) {
+        pin.style.background = pinColor;
+        lastPinColor = pinColor;
+    }
     if (line) {
-        var ctx = route.getContext('2d');
-        ctx.lineJoin = 'round';
-        for (var k=0; k<line[0].length; k+=2) {
-            var p = project(line[0][k],line[0][k+1],world);
-            ctx.lineTo(p[0]-left,p[1]-top);
+        if (moved || routeDirty) {
+            if (route.hidden) route.hidden = false;
+            if (route.width !== w || route.height !== h) {
+                route.width = w;
+                route.height = h;
+                ctx = route.getContext('2d');
+            } else if (ctx) {
+                ctx.clearRect(0, 0, w, h);
+            }
+            if (ctx) {
+                ctx.beginPath();
+                ctx.lineJoin = 'round';
+                ctx.lineCap = 'round';
+                for (var k = 0; k < line[0].length; k += 2) {
+                    var p = project(line[0][k], line[0][k + 1], world);
+                    if (k === 0) ctx.moveTo(p[0] - left, p[1] - top);
+                    else ctx.lineTo(p[0] - left, p[1] - top);
+                }
+                ctx.strokeStyle = line[2];
+                ctx.lineWidth = 8;
+                ctx.stroke();
+                ctx.strokeStyle = line[1];
+                ctx.lineWidth = 5;
+                ctx.stroke();
+            }
+            routeDirty = false;
         }
-        ctx.strokeStyle = line[2]; ctx.lineWidth = 8; ctx.stroke();
-        ctx.strokeStyle = line[1]; ctx.lineWidth = 5; ctx.stroke();
+    } else if (!route.hidden) {
+        route.hidden = true;
+        route.width = 0;
+        route.height = 0;
+        ctx = null;
+        routeDirty = false;
     }
+    lastW = w;
+    lastH = h;
 }
-function setRoute(points,color,casing){ line = [points,color,casing]; draw(); }
-function clearRoute(){ line = null; draw(); }
-function updateCamera(){ camera = arguments; draw(); }
-window.onresize = draw;
-femtoBridge.onMapEvent('ready','raster');
+function scheduleDraw() {
+    if (!rafId) rafId = requestAnimationFrame(draw);
+}
+function setRoute(points, color, casing) { line = [points, color, casing]; routeDirty = true; scheduleDraw(); }
+function clearRoute() { line = null; routeDirty = true; scheduleDraw(); }
+function updateCamera(lat, lon, bearing, zoom, tilt, markerPos, bottomSafe, rightSafe, leftSafe, color) {
+    // Skip scheduling a rAF when parked with unchanged camera parameters.
+    var key = lat + '|' + lon + '|' + zoom + '|' + markerPos + '|' + bottomSafe + '|' + rightSafe + '|' + leftSafe + '|' + (color || '');
+    if (key === lastCameraKey && !routeDirty) return;
+    lastCameraKey = key;
+    camera = arguments;
+    scheduleDraw();
+}
+window.onresize = scheduleDraw;
+femtoBridge.onMapEvent('ready', 'raster');
 </script>

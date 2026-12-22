@@ -3,6 +3,7 @@ package io.github.seijikohara.femto.ui.home.components
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
@@ -28,24 +29,33 @@ internal fun createLiveMapWebView(
     bridge: LiveMapBridgeFactory,
 ): WebView =
     WebView(context).apply {
-        // The map is the dashboard's Haze blur source, so every frame draws it
-        // once on screen and once more per glass panel. Without a layer each of
-        // those draws re-runs the WebView draw functor, and WebView 153+ under the
-        // Vulkan renderer aborts the process when one functor is drawn several
-        // times before HWUI submits the frame (#456). A hardware layer renders the
-        // page once per frame; the on-screen map and the glass sample its texture.
-        setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        settings.javaScriptEnabled = true
-        settings.domStorageEnabled = true
-        // Keep rasterizing while attached but not yet visible (the Compose
-        // AndroidView attach window) so the GL surface is not evicted —
-        // surface eviction dropped the WebGL context a few seconds in on the
-        // head unit. Costs some memory; fine for the single foreground map.
-        settings.offscreenPreRaster = true
         // Identify the launcher to the tile hosts the way the weather and
         // geocoding clients already do — appended to the stock WebView
         // agent, so hosts that sniff for Chrome keep serving.
         settings.userAgentString = settings.userAgentString + " " + femtoUserAgent
+        // MapLibre requires a modern WebView. Leave newer devices on the original page.
+        val chromium =
+            Regex("Chrome/([0-9]+)")
+                .find(settings.userAgentString)
+                ?.groupValues
+                ?.get(1)
+                ?.toIntOrNull()
+        val legacy = chromium != null && chromium < 101 && pageUrl == mapPageUrl(MapBackend.OSM)
+        // The map is the dashboard's Haze blur source on API 31+, where each frame
+        // samples it once on screen and once more per glass panel; a hardware layer
+        // avoids re-running the WebView draw functor (#456). On pre-31 legacy raster
+        // pages Haze uses a plain scrim and there is no WebGL context to retain, so
+        // avoiding an extra full-screen FBO cuts GPU fill work on weak head units.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || !legacy) {
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            // Keep rasterizing while attached but not yet visible (the Compose
+            // AndroidView attach window) so the GL surface is not evicted —
+            // surface eviction dropped the WebGL context a few seconds in on the
+            // head unit. Costs some memory; fine for the single foreground map.
+            settings.offscreenPreRaster = true
+        }
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
         webViewClient = client
         // JS -> Kotlin error channel; registered per WebView instance so a
         // post-crash rebuild (rendererGeneration bump) re-registers it on
@@ -53,13 +63,6 @@ internal fun createLiveMapWebView(
         // params, and the only page that can call it is our bundled asset
         // served through the client's WebViewAssetLoader.
         addJavascriptInterface(bridge.bridgeFor(this), "femtoBridge")
-        // MapLibre requires a modern WebView. Leave newer devices on the original page.
-        val chromium = Regex("Chrome/([0-9]+)")
-            .find(settings.userAgentString)
-            ?.groupValues
-            ?.get(1)
-            ?.toIntOrNull()
-        val legacy = chromium != null && chromium < 101 && pageUrl == mapPageUrl(MapBackend.OSM)
         loadUrl(if (legacy) appAssetsUrl("map/legacy.html") else pageUrl)
     }
 

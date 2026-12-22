@@ -6,12 +6,32 @@ renderizador 2D de recorridos en lugar del componente Vulkan de 64 bits.
 El paquete sigue siendo `io.github.seijikohara.femto`.
 
 ```sh
-./gradlew -Pfemto.nougat=true :app:assembleStableDebug
+./gradlew -Pfemto.nougat=true :app:assembleStableRelease
 ```
 
-El APK de prueba queda en `app/build/outputs/apk/stable/debug/app-stable-debug.apk`.
-Una instalación con otra firma no admite esta actualización. Conserva los
-datos y el launcher de fábrica al hacer las pruebas.
+El APK optimizado para uso diario (con R8 y reducción de recursos) queda en
+`app/build/outputs/apk/stable/release/app-stable-release.apk`. Si no se definen
+variables de firma de publicación, usa la misma clave local que la variante de
+depuración (`:app:assembleStableDebug`), de modo que actualiza sobre una
+instalación previa de pruebas sin perder los ajustes. Una instalación con otra
+firma no admite esta actualización. Conserva los datos y el launcher de fábrica
+al hacer las pruebas.
+
+## Optimizaciones para pantallas Android 7.1.1
+
+- La compilación release para API 25 activa R8 y reducción de recursos, pasando
+  de ~37.6 MB (26 archivos DEX) a ~6.3 MB (2 archivos DEX) y reduciendo memoria
+  y tiempo de arranque.
+- En API < 31 (donde Android no soporta `RenderEffect`), las tarjetas dibujan
+  directamente el fondo translúcido equivalente sin capturar el mapa como fuente
+  de desenfoque ni crear una capa hardware adicional para el mapa raster 2D.
+- `map/legacy.html` desplaza las teselas con `translate3d` sobre el contenedor,
+  omite redibujados cuando la cámara no cambia y evita reasignar el lienzo de
+  ruta cuando no hay ruta activa.
+- Para ganar aún más fluidez en equipos con CPU/GPU limitadas (como Allwinner
+  T3 / Mali-400), en **Ajustes → Apariencia** puedes cambiar las animaciones
+  (`Motion`) a **Reducidas** o **Desactivadas** y desactivar las sombras de las
+  tarjetas.
 
 ## Límites de compatibilidad
 
