@@ -60,6 +60,7 @@ class MapLibreWebViewActivity : ComponentActivity() {
                                 // Returning true claims the renderer death, which the default
                                 // turns into a process crash; the dead view must be detached
                                 // and destroyed, as any other call on it can crash.
+                                @androidx.annotation.RequiresApi(26)
                                 override fun onRenderProcessGone(
                                     view: WebView,
                                     detail: RenderProcessGoneDetail,

@@ -53,7 +53,14 @@ internal fun createLiveMapWebView(
         // params, and the only page that can call it is our bundled asset
         // served through the client's WebViewAssetLoader.
         addJavascriptInterface(bridge.bridgeFor(this), "femtoBridge")
-        loadUrl(pageUrl)
+        // MapLibre requires a modern WebView. Leave newer devices on the original page.
+        val chromium = Regex("Chrome/([0-9]+)")
+            .find(settings.userAgentString)
+            ?.groupValues
+            ?.get(1)
+            ?.toIntOrNull()
+        val legacy = chromium != null && chromium < 101 && pageUrl == mapPageUrl(MapBackend.OSM)
+        loadUrl(if (legacy) appAssetsUrl("map/legacy.html") else pageUrl)
     }
 
 // Makes the bridge of one page for the view it is registered on. A named
@@ -106,6 +113,7 @@ internal class LiveMapWebViewClient(
 
     // Returning true claims the renderer death; the default kills the whole
     // launcher process.
+    @androidx.annotation.RequiresApi(26)
     override fun onRenderProcessGone(
         view: WebView,
         detail: RenderProcessGoneDetail,

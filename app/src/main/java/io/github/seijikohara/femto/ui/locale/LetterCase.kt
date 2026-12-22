@@ -81,6 +81,7 @@ private object ShippedLanguages {
     }
 
     private fun readLanguages(context: Context): List<Locale>? {
+        if (android.os.Build.VERSION.SDK_INT < 33) return null
         val config = LocaleConfig(context)
         val locales = config.supportedLocales
         return if (config.status == LocaleConfig.STATUS_SUCCESS && locales != null) {

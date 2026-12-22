@@ -22,6 +22,7 @@ internal sealed interface GeocodeAnswer {
  * [PlatformPlaceLocator] bridge it here. An error is logged under [tag] as "[label] error: <message>"; a throw
  * from [start] propagates to the caller, whose catch decides the fallback.
  */
+@androidx.annotation.RequiresApi(33)
 internal suspend fun awaitGeocode(
     tag: String,
     label: String,

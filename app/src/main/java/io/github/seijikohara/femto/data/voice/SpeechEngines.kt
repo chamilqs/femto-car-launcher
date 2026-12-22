@@ -157,7 +157,7 @@ internal class PlatformSpeechEnginePort(
         context.packageManager
             .queryIntentServices(
                 Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE),
-                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
+                PackageManager.MATCH_DEFAULT_ONLY,
             ).map { resolved ->
                 SpeechService(
                     packageName = resolved.serviceInfo.packageName,

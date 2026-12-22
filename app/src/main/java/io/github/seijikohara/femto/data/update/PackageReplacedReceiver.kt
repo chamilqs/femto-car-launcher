@@ -68,7 +68,8 @@ internal class PackageReplacedReceiver : BroadcastReceiver() {
  */
 private fun comeBack(context: Context) {
     val mayNotify =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+        android.os.Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
     val home = context.holdsHomeRole()
     if (mayNotify) notifyUpdated(context)

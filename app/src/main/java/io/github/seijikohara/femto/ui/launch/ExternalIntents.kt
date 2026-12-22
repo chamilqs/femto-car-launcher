@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.SearchManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
@@ -41,7 +40,7 @@ internal class ExternalIntents(
      */
     fun launchSystemAssistant(): Boolean =
         assistantIntent(AssistantOption.ASSISTANT).let { intent ->
-            activity.packageManager.resolveActivity(intent, PackageManager.ResolveInfoFlags.of(0)) != null &&
+            activity.packageManager.resolveActivity(intent, 0) != null &&
                 tryStart(intent)
         }
 

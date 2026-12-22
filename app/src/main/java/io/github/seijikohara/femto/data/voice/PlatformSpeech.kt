@@ -163,16 +163,35 @@ internal class PlatformSoundFocus(
 ) : SoundFocus {
     private val audioManager: AudioManager by lazy { context.getSystemService(AudioManager::class.java) }
 
-    private val request: AudioFocusRequest by lazy {
+    private val legacyListener = AudioManager.OnAudioFocusChangeListener { }
+
+    private val request: AudioFocusRequest? by lazy {
+        if (android.os.Build.VERSION.SDK_INT >= 26) buildRequest() else null
+    }
+
+    @androidx.annotation.RequiresApi(26)
+    private fun buildRequest(): AudioFocusRequest =
         AudioFocusRequest
             .Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(GuidanceAttributes)
             .build()
-    }
 
-    override fun request(): Boolean = audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    override fun request(): Boolean =
+        if (android.os.Build.VERSION.SDK_INT >=
+            26
+        ) {
+            audioManager.requestAudioFocus(checkNotNull(request)) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } else {
+            io.github.seijikohara.femto.data.common.NougatPlatform
+                .requestFocus(audioManager, legacyListener)
+        }
 
     override fun release() {
-        audioManager.abandonAudioFocusRequest(request)
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            audioManager.abandonAudioFocusRequest(checkNotNull(request))
+        } else {
+            io.github.seijikohara.femto.data.common.NougatPlatform
+                .abandonFocus(audioManager, legacyListener)
+        }
     }
 }

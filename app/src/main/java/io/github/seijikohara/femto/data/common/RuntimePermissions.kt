@@ -38,13 +38,23 @@ internal fun Context.hasRecordAudioPermission(): Boolean = isGranted(Manifest.pe
  * `BLUETOOTH_CONNECT` is a runtime grant on Android 12+ (API 31); the app's
  * minSdk is 33, so it is always a runtime grant and never auto-granted.
  */
-internal fun Context.hasBluetoothConnectPermission(): Boolean = isGranted(Manifest.permission.BLUETOOTH_CONNECT)
+internal fun Context.hasBluetoothConnectPermission(): Boolean =
+    isGranted(
+        if (android.os.Build.VERSION.SDK_INT >=
+            31
+        ) {
+            Manifest.permission.BLUETOOTH_CONNECT
+        } else {
+            Manifest.permission.BLUETOOTH
+        },
+    )
 
 /**
  * `POST_NOTIFICATIONS` is a runtime grant at the minSdk-33 floor; without it
  * the platform drops the trip and update notifications.
  */
-internal fun Context.hasPostNotificationsPermission(): Boolean = isGranted(Manifest.permission.POST_NOTIFICATIONS)
+internal fun Context.hasPostNotificationsPermission(): Boolean =
+    android.os.Build.VERSION.SDK_INT < 33 || isGranted(Manifest.permission.POST_NOTIFICATIONS)
 
 /**
  * Return whether [permission] is granted. Every `has…Permission()` helper,
@@ -63,4 +73,5 @@ internal fun Context.isGranted(permission: String): Boolean =
  * stops an install at a dialog of its own. This is the one place the check
  * lives: both the Settings install step and the diagnostics call it.
  */
-internal fun Context.hasInstallUnknownAppsAccess(): Boolean = packageManager.canRequestPackageInstalls()
+internal fun Context.hasInstallUnknownAppsAccess(): Boolean =
+    android.os.Build.VERSION.SDK_INT >= 26 && packageManager.canRequestPackageInstalls()

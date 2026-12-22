@@ -91,9 +91,9 @@ fun FemtoTheme(
                 specVersion = ColorSpec.SpecVersion.SPEC_2025,
             )
 
-            inPreview && darkTheme -> DarkFallback
+            (inPreview || android.os.Build.VERSION.SDK_INT < 31) && darkTheme -> DarkFallback
 
-            inPreview -> LightFallback
+            inPreview || android.os.Build.VERSION.SDK_INT < 31 -> LightFallback
 
             darkTheme -> dynamicDarkColorScheme(context)
 

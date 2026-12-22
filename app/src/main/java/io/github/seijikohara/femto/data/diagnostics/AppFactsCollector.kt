@@ -32,7 +32,8 @@ internal fun formatEpochMillis(epochMillis: Long): String =
 
 // The reasons that indicate the process actually misbehaved, as opposed to a
 // normal lifecycle exit (user swipe-away, OS package churn, and the like).
-private val UNHEALTHY_EXIT_REASONS =
+@get:androidx.annotation.RequiresApi(30)
+private val UNHEALTHY_EXIT_REASONS get() =
     setOf(
         ApplicationExitInfo.REASON_CRASH,
         ApplicationExitInfo.REASON_CRASH_NATIVE,
@@ -131,7 +132,16 @@ internal class AppFactsCollector(
                             ),
                         ),
                     )
-                    add(DiagnosticFact("Version code", FactValue.Text(packageInfo.longVersionCode.toString())))
+                    add(
+                        DiagnosticFact(
+                            "Version code",
+                            FactValue.Text(
+                                androidx.core.content.pm.PackageInfoCompat
+                                    .getLongVersionCode(packageInfo)
+                                    .toString(),
+                            ),
+                        ),
+                    )
                     add(
                         DiagnosticFact(
                             "Installed",
@@ -145,7 +155,15 @@ internal class AppFactsCollector(
                         DiagnosticFact(
                             "Installer",
                             FactValue.Text(
-                                packageManager.getInstallSourceInfo(context.packageName).installingPackageName
+                                (
+                                    if (android.os.Build.VERSION.SDK_INT >=
+                                        30
+                                    ) {
+                                        packageManager.getInstallSourceInfo(context.packageName).installingPackageName
+                                    } else {
+                                        null
+                                    }
+                                )
                                     ?: "sideload/unknown",
                             ),
                         ),
@@ -163,6 +181,11 @@ internal class AppFactsCollector(
 
     suspend fun crashHistory(): SectionPayload.Facts =
         withContext(Dispatchers.IO) {
+            if (android.os.Build.VERSION.SDK_INT < 30) {
+                return@withContext SectionPayload.Facts(
+                    listOf(DiagnosticFact("Exit history", FactValue.Text("requires Android 11"))),
+                )
+            }
             val exitInfos =
                 context
                     .getSystemService<ActivityManager>()

@@ -4,7 +4,6 @@ import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.browse.MediaBrowser
 import android.media.session.MediaController
@@ -183,7 +182,7 @@ internal class PlatformResumePort(
             context.packageManager
                 .queryIntentServices(
                     Intent(MediaBrowserService.SERVICE_INTERFACE).setPackage(packageName),
-                    PackageManager.ResolveInfoFlags.of(0),
+                    0,
                 ).firstOrNull()
                 ?.serviceInfo
                 ?.let { ComponentName(it.packageName, it.name) }

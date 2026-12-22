@@ -168,15 +168,27 @@ internal class PerformanceFactsCollector(
             .coerceAtLeast(MIN_DELAYED_THRESHOLD_MS)
 
     private fun thermalFact(power: PowerManager?): DiagnosticFact {
-        val thermal = power?.currentThermalStatus.toThermalLevel()
+        val thermal = (
+            if (android.os.Build.VERSION.SDK_INT >=
+                29
+            ) {
+                power?.currentThermalStatus
+            } else {
+                null
+            }
+        ).toThermalLevel()
         // Locale.ROOT keeps the decimal point: the report's grep-stable
         // wording contract must hold on comma-decimal devices too.
         val headroom =
-            power
-                ?.getThermalHeadroom(HEADROOM_FORECAST_SECONDS)
-                ?.takeIf { it.isFinite() }
-                ?.let { " (headroom %.2f)".format(Locale.ROOT, it) }
-                .orEmpty()
+            if (android.os.Build.VERSION.SDK_INT < 30) {
+                ""
+            } else {
+                power
+                    ?.getThermalHeadroom(HEADROOM_FORECAST_SECONDS)
+                    ?.takeIf { it.isFinite() }
+                    ?.let { " (headroom %.2f)".format(Locale.ROOT, it) }
+                    .orEmpty()
+            }
         return DiagnosticFact(
             "Thermal",
             FactValue.Status(
@@ -290,7 +302,16 @@ internal class PerformanceFactsCollector(
     private fun dozeFact(power: PowerManager?): DiagnosticFact =
         DiagnosticFact(
             "Doze / location power save",
-            FactValue.Text("${power?.isDeviceIdleMode == true} / ${power?.locationPowerSaveMode ?: "unknown"}"),
+            FactValue.Text(
+                "${power?.isDeviceIdleMode == true} / ${(
+                    if (android.os.Build.VERSION.SDK_INT >= 28) {
+                        power
+                            ?.locationPowerSaveMode
+                    } else {
+                        null
+                    }
+                ) ?: "unknown"}",
+            ),
         )
 }
 

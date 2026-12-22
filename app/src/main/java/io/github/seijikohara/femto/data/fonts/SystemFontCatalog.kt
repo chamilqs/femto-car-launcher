@@ -79,6 +79,11 @@ internal fun interface SystemFontFileSource {
 internal object PlatformSystemFontFileSource : SystemFontFileSource {
     override fun files(): List<File> =
         runCatching {
+            if (android.os.Build.VERSION.SDK_INT < 29) {
+                return@runCatching File("/system/fonts").listFiles().orEmpty().filter {
+                    it.isFile && it.extension.lowercase() in setOf("otf", "ttf", "ttc")
+                }
+            }
             SystemFonts
                 .getAvailableFonts()
                 .mapNotNull { font -> font.file }

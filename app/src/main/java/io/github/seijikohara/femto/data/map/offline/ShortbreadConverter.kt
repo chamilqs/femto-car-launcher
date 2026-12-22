@@ -28,7 +28,13 @@ internal object ShortbreadConverter {
         runCatching {
             if (tile.size >= 2 && tile[0] == GZIP_MAGIC_FIRST && tile[1] == GZIP_MAGIC_SECOND) {
                 inflateSizedOrNull(tile)
-                    ?: GZIPInputStream(ByteArrayInputStream(tile)).use { it.readNBytes(MAX_RAW_TILE_BYTES + 1) }
+                    ?: GZIPInputStream(ByteArrayInputStream(tile)).use {
+                        com.google.common.io.ByteStreams
+                            .limit(
+                                it,
+                                MAX_RAW_TILE_BYTES + 1L,
+                            ).readBytes()
+                    }
             } else {
                 tile
             }
@@ -50,7 +56,14 @@ internal object ShortbreadConverter {
         if (hint < 1 || hint > MAX_RAW_TILE_BYTES || hint > tile.size * DEFLATE_MAX_RATIO) return null
         val out = ByteArray(hint.toInt())
         return GZIPInputStream(ByteArrayInputStream(tile), INFLATE_BUFFER_BYTES).use { stream ->
-            out.takeIf { stream.readNBytes(it, 0, it.size) == it.size && stream.read() == -1 }
+            out.takeIf {
+                com.google.common.io.ByteStreams.read(
+                    stream,
+                    it,
+                    0,
+                    it.size,
+                ) == it.size && stream.read() == -1
+            }
         }
     }
 

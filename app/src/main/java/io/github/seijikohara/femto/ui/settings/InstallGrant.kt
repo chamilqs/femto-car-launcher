@@ -143,7 +143,7 @@ private fun requestInstallGrant(
     context: Context,
     launcher: ActivityResultLauncher<Intent>,
 ): Boolean =
-    !context.installsBlockedByPolicy() &&
+    android.os.Build.VERSION.SDK_INT >= 26 && !context.installsBlockedByPolicy() &&
         try {
             launcher.launch(
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri()),
@@ -160,7 +160,10 @@ private fun requestInstallGrant(
 private fun Context.installsBlockedByPolicy(): Boolean =
     getSystemService<UserManager>()?.let { users ->
         users.hasUserRestriction(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES) ||
-            users.hasUserRestriction(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY)
+            (
+                android.os.Build.VERSION.SDK_INT >= 29 &&
+                    users.hasUserRestriction(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY)
+            )
     } == true
 
 /**

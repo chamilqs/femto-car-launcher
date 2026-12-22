@@ -10,7 +10,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.location.GnssStatus
 import android.location.Location
 import android.location.LocationManager
 import android.net.ConnectivityManager
@@ -18,12 +17,16 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.BatteryManager
+import android.os.Build
 import android.telephony.SignalStrength
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
 import android.util.Log
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
+import androidx.core.location.GnssStatusCompat
+import androidx.core.location.LocationManagerCompat
 import io.github.seijikohara.femto.data.common.broadcastFlow
 import io.github.seijikohara.femto.data.common.hasReadPhoneStatePermission
 import io.github.seijikohara.femto.data.location.LocationRepository
@@ -282,6 +285,7 @@ internal class SystemStatusRepository(
     // an OEM-configurable ceiling through the Wi-Fi service, which neither pins
     // the dock's fixed 0..MAX_SIGNAL_LEVEL range nor runs under Robolectric.
     private fun wifiLevelFrom(caps: NetworkCapabilities): Int {
+        if (Build.VERSION.SDK_INT < 29) return 0
         val rssi = caps.signalStrength
         if (rssi == Int.MIN_VALUE) return 0
         return when {
@@ -324,10 +328,11 @@ internal class SystemStatusRepository(
      */
     private fun cellularLevelFlow(): Flow<Int?> {
         val tm = telephonyManager
-        if (tm == null || !hasTelephony()) return flowOf(null)
+        if (Build.VERSION.SDK_INT < 31 || tm == null || !hasTelephony()) return flowOf(null)
         return SystemPermissionSignals.rerunOnGrant { telephonySignalFlow(tm) }
     }
 
+    @RequiresApi(31)
     private fun telephonySignalFlow(tm: TelephonyManager): Flow<Int?> =
         callbackFlow {
             // Without READ_PHONE_STATE the listener cannot be registered, so emit
@@ -377,7 +382,7 @@ internal class SystemStatusRepository(
             }.onStart { emit(false) }
 
     /**
-     * Count of satellites used in the current GPS fix, via [GnssStatus]. Emits 0
+     * Count of satellites used in the current GPS fix, via [GnssStatusCompat]. Emits 0
      * to start and whenever GNSS reports none used (searching), so the dock's
      * satellite readout reflects the no-fix case. Needs ACCESS_FINE_LOCATION; the
      * map already gates on that grant, and without it this stays 0.
@@ -403,8 +408,8 @@ internal class SystemStatusRepository(
         }
         return callbackFlow {
             trySend(0)
-            val callback = object : GnssStatus.Callback() {
-                override fun onSatelliteStatusChanged(status: GnssStatus) {
+            val callback = object : GnssStatusCompat.Callback() {
+                override fun onSatelliteStatusChanged(status: GnssStatusCompat) {
                     var usedInFix = 0
                     for (i in 0 until status.satelliteCount) {
                         if (status.usedInFix(i)) usedInFix++
@@ -415,10 +420,15 @@ internal class SystemStatusRepository(
             // Registration refusal is reported via the Boolean, not an exception,
             // so no upstream catch ever sees it — the dock would read "searching"
             // forever despite a working fix. Some head-unit GNSS HALs do refuse.
-            if (!lm.registerGnssStatusCallback(context.mainExecutor, callback)) {
+            if (!LocationManagerCompat.registerGnssStatusCallback(
+                    lm,
+                    ContextCompat.getMainExecutor(context),
+                    callback,
+                )
+            ) {
                 Log.w(TAG, "GnssStatus callback registration refused; satellite count stays 0")
             }
-            awaitClose { lm.unregisterGnssStatusCallback(callback) }
+            awaitClose { LocationManagerCompat.unregisterGnssStatusCallback(lm, callback) }
         }
     }
 
@@ -456,7 +466,16 @@ internal class SystemStatusRepository(
         // not hasBluetoothConnectPermission(), because Lint's MissingPermission only
         // sees a checkSelfPermission in the same function.
         val connected =
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) !=
+            if (ContextCompat.checkSelfPermission(
+                    context,
+                    if (android.os.Build.VERSION.SDK_INT >=
+                        31
+                    ) {
+                        Manifest.permission.BLUETOOTH_CONNECT
+                    } else {
+                        Manifest.permission.BLUETOOTH
+                    },
+                ) !=
                 PackageManager.PERMISSION_GRANTED
             ) {
                 true

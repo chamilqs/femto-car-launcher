@@ -26,7 +26,13 @@ internal val SqliteRegionFileCheck: RegionFileCheck =
     }
 
 private fun hasSqliteHeader(file: File): Boolean =
-    file.inputStream().use { it.readNBytes(SqliteHeader.size) }.contentEquals(SqliteHeader)
+    file
+        .inputStream()
+        .use {
+            com.google.common.io.ByteStreams
+                .limit(it, SqliteHeader.size.toLong())
+                .readBytes()
+        }.contentEquals(SqliteHeader)
 
 private fun hasTilesTable(file: File): Boolean =
     SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->

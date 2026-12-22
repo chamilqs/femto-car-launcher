@@ -96,7 +96,7 @@ internal class PackageManagerMediaApps(
         runCatching {
             context.packageManager.run {
                 getApplicationLabel(
-                    getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0)),
+                    getApplicationInfo(packageName, 0),
                 ).toString()
             }
         }.getOrNull()

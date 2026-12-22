@@ -1,0 +1,55 @@
+# Femto original en Android 7.1.1
+
+Esta rama adapta el módulo `app` y conserva el tablero Compose de Femto. La opción
+de compilación activa API 25, la compatibilidad con las bibliotecas Java y el
+renderizador 2D de recorridos en lugar del componente Vulkan de 64 bits.
+El paquete sigue siendo `io.github.seijikohara.femto`.
+
+```sh
+./gradlew -Pfemto.nougat=true :app:assembleStableDebug
+```
+
+El APK de prueba queda en `app/build/outputs/apk/stable/debug/app-stable-debug.apk`.
+Una instalación con otra firma no admite esta actualización. Conserva los
+datos y el launcher de fábrica al hacer las pruebas.
+
+## Límites de compatibilidad
+
+- En WebView anterior a Chromium 101 el mapa OSM utiliza la página local
+  `map/legacy.html`. Descarga solo imágenes visibles de
+  [OpenStreetMap](https://www.openstreetmap.org/copyright) mediante HTTPS.
+  El proveedor recibe la IP y la zona solicitada. Los datos se guardan en la
+  caché HTTP del WebView. Requiere conexión y sigue la posición con norte arriba.
+  No reproduce los estilos vectoriales, relieve, inclinación, exploración manual,
+  vista general de rutas ni mapas sin conexión. No incluye una alternativa para
+  Google Maps. La página original sigue activa en WebView moderno.
+- Android 7 no ofrece colores dinámicos del sistema. Se usan las paletas de
+  reserva de Femto. Si el fondo dificulta la lectura, sube la opacidad de
+  las tarjetas en Apariencia. El emulador se probó con aproximadamente 85 %.
+- Algunos datos del diagnóstico y de intensidad de señal requieren Android
+  posterior. La instalación automática de actualizaciones no se admite en API 25.
+- En la pantalla real, prueba con el coche estacionado antes de seleccionar
+  el inicio predeterminado. Verifica GPS, audio, mandos, cámara de reversa
+  y retorno al launcher de fábrica. El emulador x86 no reproduce el hardware ARM.
+
+## Repetir las pruebas en un emulador aislado
+
+1. Crea un dispositivo x86 API 25 con pantalla 1024 × 600 a 160 dpi y arráncalo.
+2. Instala el APK con `adb -e install --no-streaming -r app/build/outputs/apk/stable/debug/app-stable-debug.apk`.
+3. Ejecuta `adb -e shell am start -W -n io.github.seijikohara.femto/.MainActivity`.
+   Concede ubicación en el emulador. En Ajustes elige km/h y °C.
+4. Envía `adb -e emu geo fix -69.8827 18.474 10 9 12`. Comprueba 43 km/h,
+   el marcador y los botones de zoom. Reinicia el contador de viaje si el
+   emulador saltó entre países durante la inicialización.
+5. Desde Apps abre Calculadora y vuelve con Atrás. Reinicia Femto y verifica
+   que las unidades elegidas se conservaron.
+6. Con una sesión multimedia activa y permiso de acceso a notificaciones,
+   comprueba título, pausa y reanudación. Esto prueba el control de sesiones,
+   sin verificar la integración del equipo con la radio o Bluetooth del coche.
+
+Pruebas del proyecto con un solo emulador conectado:
+
+```sh
+./gradlew -Pfemto.nougat=true :app:connectedStableDebugAndroidTest
+./gradlew -Pfemto.nougat=true :app:testStableDebugUnitTest :app:lintStableDebug --continue
+```

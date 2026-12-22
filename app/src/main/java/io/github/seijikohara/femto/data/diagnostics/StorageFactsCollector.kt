@@ -54,6 +54,7 @@ internal class StorageFactsCollector(
             "Allocatable",
             FactValue.Text(
                 runCatching {
+                    if (android.os.Build.VERSION.SDK_INT < 26) return@runCatching "unknown"
                     val storageManager = context.getSystemService<StorageManager>()!!
                     "${storageManager.getAllocatableBytes(StorageManager.UUID_DEFAULT) / BYTES_PER_MEBIBYTE} MB"
                 }.getOrDefault("unknown"),

@@ -1,0 +1,69 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https://tile.openstreetmap.org">
+<style>
+body { margin:0; overflow:hidden; background:#e7e7e7 }
+canvas, img { position:absolute }
+#pin { position:absolute; width:22px; height:22px; margin:-14px; border-radius:50%;
+       border:3px solid white; box-shadow:0 2px 6px #555 }
+</style>
+<div id="tiles"></div><canvas id="route"></canvas><div id="pin" hidden></div>
+<script>
+// ES5 for pre-module Android WebView. Only fetch visible tiles, using WebView's HTTP cache.
+var layer = document.getElementById('tiles'), pin = document.getElementById('pin');
+var route = document.getElementById('route'), camera, line, images = {};
+function project(lat, lon, world) {
+    var rad = Math.min(85.0511, Math.max(-85.0511, lat)) * Math.PI / 180;
+    return [(lon + 180) / 360 * world, (1 - Math.log(Math.tan(Math.PI / 4 + rad / 2)) / Math.PI) * world / 2];
+}
+function draw() {
+    if (!camera) return;
+    var w = innerWidth, h = innerHeight, a = camera;
+    var x = w * (0.5 + Math.min(.25, a[8]/2) - Math.min(.25, a[7]/2));
+    var y = h * (0.5 + Math.min(.32, .5-a[6]) * a[5]/100);
+    var level = Math.min(19, Math.max(1, Math.round(a[3])+1)), n = Math.pow(2,level);
+    var size = 512 * Math.pow(2, a[3]-level), world = n * size;
+    var center = project(a[0],a[1],world), left = center[0]-x, top = center[1]-y;
+    var visible = {};
+    for (var i = Math.floor(left/size); i*size < left+w; i++) {
+        for (var j = Math.max(0,Math.floor(top/size)); j < n && j*size < top+h; j++) {
+            var key = level+'/'+i+'/'+j, img = images[key];
+            if (!img) {
+                img = new Image();
+                img.onload = function(){ femtoBridge.onMapEvent('tile',''); };
+                img.onerror = function(){ femtoBridge.onMapEvent('error','Raster tile unavailable'); };
+                img.src = 'https://tile.openstreetmap.org/'+level+'/'+((i%n+n)%n)+'/'+j+'.png';
+                layer.appendChild(img);
+            }
+            img.style.left = Math.round(i*size-left)+'px';
+            img.style.top = Math.round(j*size-top)+'px';
+            img.width = img.height = size;
+            visible[key] = img;
+        }
+    }
+    Object.keys(images).forEach(function(k){ if (!visible[k]) layer.removeChild(images[k]); });
+    images = visible;
+    pin.hidden = false;
+    pin.style.left = x+'px';
+    pin.style.top = y+'px';
+    pin.style.background = a[9] || '#247ae5';
+    route.width = w;
+    route.height = h;
+    if (line) {
+        var ctx = route.getContext('2d');
+        ctx.lineJoin = 'round';
+        for (var k=0; k<line[0].length; k+=2) {
+            var p = project(line[0][k],line[0][k+1],world);
+            ctx.lineTo(p[0]-left,p[1]-top);
+        }
+        ctx.strokeStyle = line[2]; ctx.lineWidth = 8; ctx.stroke();
+        ctx.strokeStyle = line[1]; ctx.lineWidth = 5; ctx.stroke();
+    }
+}
+function setRoute(points,color,casing){ line = [points,color,casing]; draw(); }
+function clearRoute(){ line = null; draw(); }
+function updateCamera(){ camera = arguments; draw(); }
+window.onresize = draw;
+femtoBridge.onMapEvent('ready','raster');
+</script>

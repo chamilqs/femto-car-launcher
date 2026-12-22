@@ -67,6 +67,7 @@ internal suspend fun forgetLastPlayedWithoutAccess(
  */
 private fun listenerAccessGranted(context: Context): Boolean =
     runCatching {
+        if (android.os.Build.VERSION.SDK_INT < 27) return@runCatching hasNotificationListenerAccess(context)
         checkNotNull(context.getSystemService<NotificationManager>())
             .isNotificationListenerAccessGranted(musicListenerComponent(context))
     }.getOrDefault(true)

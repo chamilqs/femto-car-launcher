@@ -147,7 +147,16 @@ internal suspend fun deliverInstallStatus(
     intent: Intent,
     verdicts: InstallVerdicts,
 ) {
-    val sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, PackageInstaller.SessionInfo.INVALID_ID)
+    val sessionId = intent.getIntExtra(
+        PackageInstaller.EXTRA_SESSION_ID,
+        if (android.os.Build.VERSION.SDK_INT >=
+            29
+        ) {
+            PackageInstaller.SessionInfo.INVALID_ID
+        } else {
+            -1
+        },
+    )
     val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
     // The platform's own detail (which certificate, which policy) goes to the
     // log only: the UI phrases the outcome.

@@ -79,7 +79,7 @@ internal class TripTrackingService : Service() {
                 this,
                 NOTIFICATION_ID,
                 buildNotification(seed),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
+                if (android.os.Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0,
             )
             collectTripMetrics()
         }

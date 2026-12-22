@@ -126,7 +126,8 @@ internal class EnvironmentFactsCollector(
     }
 
     private fun locationEnabledFact(locationManager: LocationManager): DiagnosticFact {
-        val enabled = locationManager.isLocationEnabled
+        val enabled = androidx.core.location.LocationManagerCompat
+            .isLocationEnabled(locationManager)
         return DiagnosticFact(
             "Location enabled",
             FactValue.Status(if (enabled) "enabled" else "disabled", if (enabled) FactHealth.OK else FactHealth.ERROR),
@@ -136,7 +137,7 @@ internal class EnvironmentFactsCollector(
     private fun providersFact(locationManager: LocationManager): DiagnosticFact {
         val gps = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)
         val network =
-            locationManager.hasProvider(LocationManager.NETWORK_PROVIDER) &&
+            locationManager.allProviders.contains(LocationManager.NETWORK_PROVIDER) &&
                 locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
         return DiagnosticFact("Providers", FactValue.Text("gps=$gps, network=$network"))
     }
@@ -165,6 +166,7 @@ internal class EnvironmentFactsCollector(
     }
 
     private fun gnssHardwareFact(locationManager: LocationManager): DiagnosticFact {
+        if (android.os.Build.VERSION.SDK_INT < 28) return DiagnosticFact("GNSS hardware", FactValue.Text("n/a"))
         val modelName = locationManager.gnssHardwareModelName ?: "unknown"
         val year = locationManager.gnssYearOfHardware.takeIf { it > 0 }?.toString() ?: "unknown"
         return DiagnosticFact("GNSS hardware", FactValue.Text("$modelName (year $year)"))
@@ -223,6 +225,9 @@ internal class EnvironmentFactsCollector(
             "touch".takeIf { supportsSource(InputDevice.SOURCE_TOUCHSCREEN) },
             "keyboard".takeIf { supportsSource(InputDevice.SOURCE_KEYBOARD) },
             "dpad".takeIf { supportsSource(InputDevice.SOURCE_DPAD) },
-            "rotary".takeIf { supportsSource(InputDevice.SOURCE_ROTARY_ENCODER) },
+            "rotary".takeIf {
+                android.os.Build.VERSION.SDK_INT >= 26 &&
+                    supportsSource(InputDevice.SOURCE_ROTARY_ENCODER)
+            },
         ).joinToString()
 }

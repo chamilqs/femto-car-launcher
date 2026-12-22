@@ -50,8 +50,19 @@ internal class PlatformReverseGeocoder(
                 // overload is deprecated on API 33+.
                 when (
                     val answer =
-                        awaitGeocode(TAG, "reverse geocode") { listener ->
-                            geocoder.getFromLocation(latitude, longitude, 1, listener)
+                        if (android.os.Build.VERSION.SDK_INT < 33) {
+                            GeocodeAnswer.Addresses(
+                                io.github.seijikohara.femto.data.common.NougatPlatform
+                                    .reverse(
+                                        geocoder,
+                                        latitude,
+                                        longitude,
+                                    ).orEmpty(),
+                            )
+                        } else {
+                            awaitGeocode(TAG, "reverse geocode") { listener ->
+                                geocoder.getFromLocation(latitude, longitude, 1, listener)
+                            }
                         }
                 ) {
                     is GeocodeAnswer.Addresses -> answer.list.firstOrNull()?.toShortAddressOrNull()

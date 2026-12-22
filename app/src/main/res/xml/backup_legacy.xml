@@ -1,0 +1,9 @@
+<full-backup-content>
+    <exclude domain="file" path="datastore/location_preferences.preferences_pb" />
+    <exclude domain="database" path="track_log.db" />
+    <exclude domain="file" path="datastore/update_preferences.preferences_pb" />
+    <exclude domain="file" path="datastore/saved_places.preferences_pb" />
+    <exclude domain="file" path="datastore/video_preferences.preferences_pb" />
+    <exclude domain="file" path="active-route" />
+    <exclude domain="file" path="datastore/music_resume.preferences_pb" />
+</full-backup-content>

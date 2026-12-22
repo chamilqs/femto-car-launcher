@@ -143,7 +143,7 @@ internal class PlatformInstallSessions(
             PackageInstaller.SessionParams(params.mode).apply {
                 setAppPackageName(params.appPackageName)
                 setSize(params.sizeBytes)
-                setPackageSource(params.packageSource)
+                if (android.os.Build.VERSION.SDK_INT >= 33) setPackageSource(params.packageSource)
             },
         )
 

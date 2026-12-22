@@ -124,24 +124,37 @@ internal class DisplayFactsCollector(
             // WindowManager.currentWindowMetrics/maximumWindowMetrics.
             val displayContext = context.createDisplayContext(display)
             val windowManager = displayContext.getSystemService<WindowManager>()!!
-            val current = windowManager.currentWindowMetrics
-            val maximum = windowManager.maximumWindowMetrics
             val metrics = displayContext.resources.displayMetrics
+            val legacyBounds = android.graphics.Rect(0, 0, metrics.widthPixels, metrics.heightPixels)
+            val current = if (android.os.Build.VERSION.SDK_INT >=
+                30
+            ) {
+                windowManager.currentWindowMetrics.bounds
+            } else {
+                legacyBounds
+            }
+            val maximum = if (android.os.Build.VERSION.SDK_INT >=
+                30
+            ) {
+                windowManager.maximumWindowMetrics.bounds
+            } else {
+                legacyBounds
+            }
             val configuration = displayContext.resources.configuration
 
             SectionPayload.Facts(
                 buildList {
                     addAll(
                         displayGeometryFacts(
-                            boundsPx = "${current.bounds.width()}x${current.bounds.height()}",
-                            maxBoundsPx = "${maximum.bounds.width()}x${maximum.bounds.height()}",
+                            boundsPx = "${current.width()}x${current.height()}",
+                            maxBoundsPx = "${maximum.width()}x${maximum.height()}",
                             densityDpi = metrics.densityDpi,
                             stableDensityDpi = DisplayMetrics.DENSITY_DEVICE_STABLE,
                             density = metrics.density,
                             xdpi = metrics.xdpi,
                             ydpi = metrics.ydpi,
-                            widthPx = maximum.bounds.width(),
-                            heightPx = maximum.bounds.height(),
+                            widthPx = maximum.width(),
+                            heightPx = maximum.height(),
                             screenWidthDp = configuration.screenWidthDp,
                             screenHeightDp = configuration.screenHeightDp,
                             smallestScreenWidthDp = configuration.smallestScreenWidthDp,
@@ -172,10 +185,22 @@ internal class DisplayFactsCollector(
                     add(
                         DiagnosticFact(
                             "HDR / wide gamut",
-                            FactValue.Text("${display.isHdr} / ${configuration.isScreenWideColorGamut}"),
+                            FactValue.Text(
+                                if (android.os.Build.VERSION.SDK_INT >=
+                                    26
+                                ) {
+                                    "${display.isHdr} / ${configuration.isScreenWideColorGamut}"
+                                } else {
+                                    "n/a"
+                                },
+                            ),
                         ),
                     )
-                    add(cutoutInsetsFact(current.windowInsets))
+                    if (android.os.Build.VERSION.SDK_INT >=
+                        30
+                    ) {
+                        add(cutoutInsetsFact(windowManager.currentWindowMetrics.windowInsets))
+                    }
                     add(
                         DiagnosticFact(
                             "Displays",
@@ -194,6 +219,7 @@ internal class DisplayFactsCollector(
             )
         }
 
+    @androidx.annotation.RequiresApi(30)
     private fun cutoutInsetsFact(windowInsets: WindowInsets): DiagnosticFact {
         val statusBarInsets = windowInsets.getInsets(WindowInsets.Type.statusBars())
         val navBarInsets = windowInsets.getInsets(WindowInsets.Type.navigationBars())

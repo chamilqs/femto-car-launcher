@@ -125,10 +125,13 @@ spotless {
     }
 }
 
+// Opt in with -Pfemto.nougat=true. Keep the upstream build as the default.
+val nougat = providers.gradleProperty("femto.nougat").orNull == "true"
+
 android {
     namespace = "io.github.seijikohara.femto"
     // The compile target is the floor the Compose libraries the BOM resolves
-    // declare; a lower one fails the AAR metadata check. minSdk stays 33
+    // declare; a lower one fails the AAR metadata check. The standard build keeps minSdk 33
     // (Android 13). targetSdk stays 36: the app is distributed outside the
     // stores, so no store deadline forces 37, and raising it needs a device
     // pass against the API 37 behavior changes.
@@ -143,7 +146,7 @@ android {
 
     defaultConfig {
         applicationId = "io.github.seijikohara.femto"
-        minSdk = 33
+        minSdk = if (nougat) 25 else 33
         targetSdk = 36
         // CI injects versionCode/versionName: .github/actions/app-version
         // computes the date version for both channels, and the nightly and
@@ -174,27 +177,31 @@ android {
         // signature check against the downloaded release APK.
         buildConfigField("boolean", "UPDATE_CHECK_ENABLED", "${versionCodeEnv != null}")
 
-        // The native renderer ships only where a Vulkan driver realistically
-        // exists: 64-bit ARM devices and the x86_64 emulator. Any other ABI
-        // (old 32-bit AI boxes) simply has no libtripflyover.so, and the app
-        // falls back to the 2D Compose renderer — never a crash.
-        ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
-        }
+        if (!nougat) {
+            // The native renderer ships only where a Vulkan driver realistically
+            // exists: 64-bit ARM devices and the x86_64 emulator. Any other ABI
+            // (old 32-bit AI boxes) simply has no libtripflyover.so, and the app
+            // falls back to the 2D Compose renderer — never a crash.
+            ndk {
+                abiFilters += listOf("arm64-v8a", "x86_64")
+            }
 
-        externalNativeBuild {
-            cmake {
-                // Vulkan 1.1 baseline (guaranteed on every API 33 device that has
-                // a Vulkan driver); the loader lives in the platform.
-                arguments += "-DANDROID_STL=c++_static"
+            externalNativeBuild {
+                cmake {
+                    // Vulkan 1.1 baseline (guaranteed on every API 33 device that has
+                    // a Vulkan driver); the loader lives in the platform.
+                    arguments += "-DANDROID_STL=c++_static"
+                }
             }
         }
     }
 
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = libs.versions.cmake.get()
+    if (!nougat) {
+        externalNativeBuild {
+            cmake {
+                path = file("src/main/cpp/CMakeLists.txt")
+                version = libs.versions.cmake.get()
+            }
         }
     }
 
@@ -250,6 +257,7 @@ android {
         }
     }
     compileOptions {
+        isCoreLibraryDesugaringEnabled = nougat
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
@@ -359,6 +367,7 @@ aboutLibraries {
 }
 
 dependencies {
+    if (nougat) coreLibraryDesugaring(libs.desugar)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.material)
@@ -370,6 +379,7 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.webkit)
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.guava)
     implementation(libs.androidx.media3.session)
     implementation(libs.kotlinx.serialization.json)
     implementation(platform(libs.okhttp.bom))

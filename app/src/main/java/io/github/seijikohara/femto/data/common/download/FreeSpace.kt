@@ -24,7 +24,7 @@ internal fun hasRoomFor(
  */
 internal fun StorageManager.allocatableBytesOrZero(dir: File): Long =
     try {
-        getAllocatableBytes(getUuidForPath(dir))
+        if (android.os.Build.VERSION.SDK_INT >= 26) getAllocatableBytes(getUuidForPath(dir)) else dir.usableSpace
     } catch (_: IOException) {
         0L
     }

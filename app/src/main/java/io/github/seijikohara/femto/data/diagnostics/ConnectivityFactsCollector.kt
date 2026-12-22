@@ -143,8 +143,14 @@ internal class ConnectivityFactsCollector(
     // Absent (no active Wi-Fi transport) means the fact is skipped entirely,
     // not rendered as an empty/placeholder row.
     private fun wifiSignalFact(capabilities: NetworkCapabilities): DiagnosticFact? =
-        (capabilities.transportInfo as? WifiInfo)?.let { wifiInfo ->
-            DiagnosticFact("Wi-Fi signal", FactValue.Text("${wifiInfo.rssi} dBm, ${wifiInfo.linkSpeed} Mbps"))
+        if (android.os.Build.VERSION.SDK_INT <
+            29
+        ) {
+            null
+        } else {
+            (capabilities.transportInfo as? WifiInfo)?.let { wifiInfo ->
+                DiagnosticFact("Wi-Fi signal", FactValue.Text("${wifiInfo.rssi} dBm, ${wifiInfo.linkSpeed} Mbps"))
+            }
         }
 
     // Privacy floor: server addresses never render, only the private-DNS
@@ -153,7 +159,9 @@ internal class ConnectivityFactsCollector(
     private fun dnsFact(linkProperties: LinkProperties): DiagnosticFact =
         DiagnosticFact(
             "Private DNS / DNS servers",
-            FactValue.Text("${linkProperties.isPrivateDnsActive}, ${linkProperties.dnsServers.size} servers"),
+            FactValue.Text(
+                "${if (android.os.Build.VERSION.SDK_INT >= 28) linkProperties.isPrivateDnsActive else "n/a"}, ${linkProperties.dnsServers.size} servers",
+            ),
         )
 
     private fun airplaneModeFact(): DiagnosticFact {
@@ -179,7 +187,16 @@ internal class ConnectivityFactsCollector(
     // Inline, not hasBluetoothConnectPermission(): Lint's MissingPermission only
     // sees a checkSelfPermission in the same function.
     private fun bluetoothFact(): DiagnosticFact {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) !=
+        if (ContextCompat.checkSelfPermission(
+                context,
+                if (android.os.Build.VERSION.SDK_INT >=
+                    31
+                ) {
+                    Manifest.permission.BLUETOOTH_CONNECT
+                } else {
+                    Manifest.permission.BLUETOOTH
+                },
+            ) !=
             PackageManager.PERMISSION_GRANTED
         ) {
             return DiagnosticFact("Bluetooth", FactValue.Text("BLUETOOTH_CONNECT denied"))

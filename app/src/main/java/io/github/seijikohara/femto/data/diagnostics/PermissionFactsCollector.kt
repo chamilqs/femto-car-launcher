@@ -58,7 +58,7 @@ internal class PermissionFactsCollector(
             val packageInfo =
                 packageManager.getPackageInfo(
                     context.packageName,
-                    PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()),
+                    PackageManager.GET_PERMISSIONS,
                 )
             val requested = packageInfo.requestedPermissions
             val dangerous = requested.orEmpty().filter { it.isDangerousPermission(packageManager) }.toSet()
@@ -82,7 +82,9 @@ internal class PermissionFactsCollector(
     // crashing the whole section.
     private fun String.isDangerousPermission(packageManager: PackageManager): Boolean =
         runCatching {
-            packageManager.getPermissionInfo(this, 0).protection == PermissionInfo.PROTECTION_DANGEROUS
+            androidx.core.content.pm.PermissionInfoCompat
+                .getProtection(packageManager.getPermissionInfo(this, 0)) ==
+                PermissionInfo.PROTECTION_DANGEROUS
         }.getOrDefault(false)
 
     private fun notificationListenerFact(): DiagnosticFact {
@@ -105,7 +107,7 @@ internal class PermissionFactsCollector(
             context.packageManager
                 .resolveActivity(
                     Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
-                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
+                    PackageManager.MATCH_DEFAULT_ONLY,
                 )?.activityInfo
                 ?.packageName
         val heldLabel = if (held) "held" else "not held"
@@ -137,7 +139,9 @@ internal class PermissionFactsCollector(
     }
 
     private fun backgroundFact(): DiagnosticFact {
-        val restricted = context.getSystemService<ActivityManager>()?.isBackgroundRestricted == true
+        val restricted =
+            android.os.Build.VERSION.SDK_INT >= 28 &&
+                context.getSystemService<ActivityManager>()?.isBackgroundRestricted == true
         return DiagnosticFact(
             "Background",
             FactValue.Status(

@@ -57,8 +57,18 @@ internal class PlatformPlaceLocator(
                     // The minSdk-33 listener form; the blocking overload is deprecated from API 33.
                     when (
                         val answer =
-                            awaitGeocode(TAG, "geocode") { listener ->
-                                Geocoder(appContext, localeProvider()).getFromLocationName(text, 1, listener)
+                            if (android.os.Build.VERSION.SDK_INT < 33) {
+                                GeocodeAnswer.Addresses(
+                                    io.github.seijikohara.femto.data.common.NougatPlatform
+                                        .search(
+                                            Geocoder(appContext, localeProvider()),
+                                            text,
+                                        ).orEmpty(),
+                                )
+                            } else {
+                                awaitGeocode(TAG, "geocode") { listener ->
+                                    Geocoder(appContext, localeProvider()).getFromLocationName(text, 1, listener)
+                                }
                             }
                     ) {
                         is GeocodeAnswer.Addresses -> answer.list.firstOrNull()?.toLookup() ?: PlaceLookup.NotFound

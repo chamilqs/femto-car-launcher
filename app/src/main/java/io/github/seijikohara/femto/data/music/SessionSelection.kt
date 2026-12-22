@@ -8,8 +8,24 @@ import android.media.session.PlaybackState
  * still resumable and must stay on the card, so the plain [PlaybackState.isActive]
  * check (which excludes STATE_PAUSED) is not enough here.
  */
-internal fun PlaybackState?.isPlayingOrPaused(): Boolean =
-    this != null && (isActive() || state == PlaybackState.STATE_PAUSED)
+internal fun PlaybackState?.isPlayingOrPaused(): Boolean {
+    if (this == null) return false
+    if (state == PlaybackState.STATE_PAUSED) return true
+    if (android.os.Build.VERSION.SDK_INT >= 31) return isActive()
+    return when (state) {
+        PlaybackState.STATE_PLAYING,
+        PlaybackState.STATE_BUFFERING,
+        PlaybackState.STATE_CONNECTING,
+        PlaybackState.STATE_FAST_FORWARDING,
+        PlaybackState.STATE_REWINDING,
+        PlaybackState.STATE_SKIPPING_TO_NEXT,
+        PlaybackState.STATE_SKIPPING_TO_PREVIOUS,
+        PlaybackState.STATE_SKIPPING_TO_QUEUE_ITEM,
+        -> true
+
+        else -> false
+    }
+}
 
 /**
  * Return `true` when the state is PLAYING. The other half of the pair the card
