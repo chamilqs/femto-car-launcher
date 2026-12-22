@@ -44,6 +44,7 @@ import io.github.seijikohara.femto.BuildConfig
 import io.github.seijikohara.femto.data.display.MapBackend
 import io.github.seijikohara.femto.data.display.MapStyleSetting
 import io.github.seijikohara.femto.data.map.MapRuntimeSignals
+import io.github.seijikohara.femto.data.map.OfflineTileCache
 import io.github.seijikohara.femto.data.routing.OnLinePoint
 import io.github.seijikohara.femto.data.routing.RoutePoint
 import io.github.seijikohara.femto.ui.theme.LocalFemtoDarkTheme
@@ -572,6 +573,7 @@ internal fun WebMapView(
                                 rendererRebuildDue = true
                             }
                         },
+                        offlineTileCache = OfflineTileCache.get(context),
                     ),
                 pageUrl = mapPageUrl(mapConfig.backend),
             ) { page ->

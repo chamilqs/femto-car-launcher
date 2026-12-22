@@ -15,6 +15,8 @@ import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
 import io.github.seijikohara.femto.data.common.femtoUserAgent
 import io.github.seijikohara.femto.data.display.MapBackend
+import io.github.seijikohara.femto.data.map.OfflineTileCache
+import java.io.ByteArrayInputStream
 
 // The live map's WebView for one page, and the only way one is built, so
 // every page, a rebuilt one included, gets the same layer and settings.
@@ -41,11 +43,10 @@ internal fun createLiveMapWebView(
                 ?.get(1)
                 ?.toIntOrNull()
         val legacy = chromium != null && chromium < 101 && pageUrl == mapPageUrl(MapBackend.OSM)
-        // The map is the dashboard's Haze blur source on API 31+, where each frame
-        // samples it once on screen and once more per glass panel; a hardware layer
-        // avoids re-running the WebView draw functor (#456). On pre-31 legacy raster
-        // pages Haze uses a plain scrim and there is no WebGL context to retain, so
-        // avoiding an extra full-screen FBO cuts GPU fill work on weak head units.
+        // The map is the dashboard's Haze blur source on API 31+, where a hardware layer
+        // avoids re-running the WebView draw functor per glass panel (#456). On pre-31
+        // legacy raster pages Haze uses a plain scrim and LAYER_TYPE_HARDWARE breaks
+        // <canvas> compositing on Chromium 52 WebView inside Compose AndroidView.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || !legacy) {
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
             // Keep rasterizing while attached but not yet visible (the Compose
@@ -82,6 +83,7 @@ internal class LiveMapWebViewClient(
     private val assetLoader: WebViewAssetLoader,
     private val onPageLoaded: () -> Unit,
     private val onRendererDeath: (view: WebView, crashed: Boolean) -> Unit,
+    private val offlineTileCache: OfflineTileCache? = null,
 ) : WebViewClientCompat() {
     // A tap on an attribution link (MapLibre's control under a custom style,
     // or Google's in-page credits) must not navigate this WebView off the map
@@ -107,7 +109,33 @@ internal class LiveMapWebViewClient(
     override fun shouldInterceptRequest(
         view: WebView,
         request: WebResourceRequest,
-    ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request.url)
+    ): WebResourceResponse? {
+        if (request.url.host == APPASSETS_HOST) {
+            parseOfflineTilePath(request.url.path)?.let { (z, x, y) ->
+                val bytes = offlineTileCache?.openTile(z, x, y)
+                return if (bytes != null) {
+                    WebResourceResponse(
+                        "image/png",
+                        null,
+                        200,
+                        "OK",
+                        mapOf("Cache-Control" to "max-age=86400"),
+                        ByteArrayInputStream(bytes),
+                    )
+                } else {
+                    WebResourceResponse(
+                        "text/plain",
+                        "utf-8",
+                        404,
+                        "Not Found",
+                        emptyMap(),
+                        ByteArrayInputStream(ByteArray(0)),
+                    )
+                }
+            }
+        }
+        return assetLoader.shouldInterceptRequest(request.url)
+    }
 
     override fun onPageFinished(
         view: WebView,
@@ -140,6 +168,16 @@ internal class LiveMapWebViewClient(
 // page base URL and all asset references derive from this constant so the
 // origin string appears in exactly one place.
 private const val APPASSETS_HOST = "appassets.androidplatform.net"
+private val OFFLINE_TILE_PATH_REGEX = Regex("^/offline-tiles/([0-9]+)/([0-9]+)/([0-9]+)\\.png$")
+
+internal fun parseOfflineTilePath(path: String?): Triple<Int, Int, Int>? {
+    val match = path?.let(OFFLINE_TILE_PATH_REGEX::matchEntire) ?: return null
+    val z = match.groupValues[1].toIntOrNull() ?: return null
+    val x = match.groupValues[2].toIntOrNull() ?: return null
+    val y = match.groupValues[3].toIntOrNull() ?: return null
+    return Triple(z, x, y)
+}
+
 private val BROWSER_SCHEMES = setOf("http", "https")
 private const val APPASSETS_ORIGIN = "https://$APPASSETS_HOST"
 private const val WEB_BASE = "$APPASSETS_ORIGIN/assets/web/"

@@ -36,13 +36,18 @@ al hacer las pruebas.
 ## Límites de compatibilidad
 
 - En WebView anterior a Chromium 101 el mapa OSM utiliza la página local
-  `map/legacy.html`. Descarga solo imágenes visibles de
-  [OpenStreetMap](https://www.openstreetmap.org/copyright) mediante HTTPS.
-  El proveedor recibe la IP y la zona solicitada. Los datos se guardan en la
-  caché HTTP del WebView. Requiere conexión y sigue la posición con norte arriba.
-  No reproduce los estilos vectoriales, relieve, inclinación, exploración manual,
-  vista general de rutas ni mapas sin conexión. No incluye una alternativa para
-  Google Maps. La página original sigue activa en WebView moderno.
+  `map/legacy.html` con perspectiva 3D/2D configurable (Ajustes → Mapa →
+  Inclinación), modo norte arriba o seguimiento del rumbo, modo claro/oscuro,
+  arrastre manual, pulsación larga y trazado de rutas. Las teselas de
+  [OpenStreetMap](https://www.openstreetmap.org/copyright) se guardan en una
+  caché persistente en disco (`files/offline_raster_tiles`, hasta 250 MB) con
+  respaldo automático de niveles de zoom anteriores al quedarse sin conexión,
+  de modo que el mapa y el seguimiento GPS funcionan offline en las zonas ya
+  visitadas. No reproduce edificios vectoriales 3D extruidos ni relieve DEM.
+  La página original sigue activa en WebView moderno.
+- En el dock, tocar los íconos de Wi-Fi y Bluetooth abre directamente los
+  ajustes correspondientes del sistema; la pulsación larga sigue abriendo el
+  menú de edición del dock.
 - Android 7 no ofrece colores dinámicos del sistema. Se usan las paletas de
   reserva de Femto. Si el fondo dificulta la lectura, sube la opacidad de
   las tarjetas en Apariencia. El emulador se probó con aproximadamente 85 %.

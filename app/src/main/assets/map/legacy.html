@@ -1,72 +1,167 @@
 <!doctype html>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https://tile.openstreetmap.org data:">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https://appassets.androidplatform.net data:">
 <link rel="icon" href="data:,">
 <style>
-body { margin:0; overflow:hidden; background:#e7e7e7 }
+body { margin:0; overflow:hidden; background:#e7e7e7; -webkit-user-select:none; user-select:none; touch-action:none }
+body.dark { background:#181c22 }
+#stage { position:absolute; left:0; top:0; width:100%; height:100%; will-change:transform }
 #tiles { position:absolute; left:0; top:0; will-change:transform }
-#tiles img, #route { position:absolute; left:0; top:0 }
-#tiles img { -webkit-user-select:none; user-select:none; pointer-events:none }
-#pin { position:absolute; left:0; top:0; width:22px; height:22px; margin:-14px; border-radius:50%;
-       border:3px solid white; box-shadow:0 2px 6px #555; will-change:transform }
+body.dark #tiles { -webkit-filter:invert(92%) hue-rotate(180deg) brightness(94%) contrast(92%); filter:invert(92%) hue-rotate(180deg) brightness(94%) contrast(92%) }
+#tiles img { position:absolute; left:0; top:0; pointer-events:none }
+#route { position:absolute; left:0; top:0; width:100%; height:100%; overflow:visible; pointer-events:none }
+#pin { position:absolute; left:0; top:0; width:30px; height:30px; margin:-15px 0 0 -15px; border-radius:50%;
+       background:rgba(255,255,255,0.94); box-shadow:0 2px 6px rgba(0,0,0,0.38); pointer-events:none; will-change:transform }
+#arrow { position:absolute; left:7px; top:5px; width:0; height:0;
+         border-left:8px solid transparent; border-right:8px solid transparent; border-bottom:17px solid #247ae5 }
 </style>
-<div id="tiles"></div><canvas id="route" hidden></canvas><div id="pin" hidden></div>
+<div id="stage">
+  <div id="tiles"></div>
+  <svg id="route" xmlns="http://www.w3.org/2000/svg"></svg>
+</div>
+<div id="pin" hidden><div id="arrow"></div></div>
 <script>
-// ES5 for pre-module Android WebView. Only fetch visible tiles, using WebView's HTTP cache.
-var layer = document.getElementById('tiles'), pin = document.getElementById('pin');
-var route = document.getElementById('route'), ctx = null;
-var camera, line, images = {}, tileLevel = -1, tileSize = 0, originX = 0, originY = 0;
-var lastTx = null, lastTy = null, lastPinX = null, lastPinY = null, lastPinColor = '';
-var lastW = 0, lastH = 0, lastRange = '', lastCameraKey = '', tileReported = false;
-var routeDirty = false, rafId = 0;
-function setTransform(el, x, y) {
-    var t = 'translate3d(' + x + 'px,' + y + 'px,0)';
-    el.style.webkitTransform = t;
-    el.style.transform = t;
+// ES5 pure-DOM tile renderer for pre-module Android WebView (Chromium 52+ safe).
+// Tiles load through appassets/offline-tiles (persistent disk cache + offline ancestor fallback).
+var stage = document.getElementById('stage'), layer = document.getElementById('tiles');
+var routeSvg = document.getElementById('route'), pin = document.getElementById('pin'), arrow = document.getElementById('arrow');
+var camera, line = null, alternatives = null, images = {};
+var tileLevel = -1, tileSize = 0, originX = 0, originY = 0;
+var lastTx = null, lastTy = null, lastStage = '', lastPin = '', lastPinColor = '';
+var lastW = 0, lastH = 0, lastRange = '', lastCameraKey = '', lastReportedBearing = null;
+var tileReported = false, routeDirty = false, rafId = 0;
+var northUp = false, following = true, panDx = 0, panDy = 0;
+var dragActive = false, dragMoved = false, dragStartX = 0, dragStartY = 0, dragBaseDx = 0, dragBaseDy = 0;
+var longPressTimer = 0;
+
+function setTransform(el, value) {
+    el.style.webkitTransform = value;
+    el.style.transform = value;
 }
 function project(lat, lon, world) {
     var rad = Math.min(85.0511, Math.max(-85.0511, lat)) * Math.PI / 180;
     return [(lon + 180) / 360 * world, (1 - Math.log(Math.tan(Math.PI / 4 + rad / 2)) / Math.PI) * world / 2];
+}
+function unproject(px, py, world) {
+    var lon = px / world * 360 - 180;
+    var n = Math.PI - 2 * Math.PI * py / world;
+    var lat = 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+    return [lat, lon];
 }
 function clearTiles() {
     layer.innerHTML = '';
     images = {};
     lastRange = '';
 }
+function parseDarkStyle(url, bg) {
+    if (bg && bg.length === 7 && bg.charAt(0) === '#') {
+        var r = parseInt(bg.substr(1, 2), 16);
+        var g = parseInt(bg.substr(3, 2), 16);
+        var b = parseInt(bg.substr(5, 2), 16);
+        if (!isNaN(r) && !isNaN(g) && !isNaN(b)) return (r * 299 + g * 587 + b * 114) / 1000 < 128;
+    }
+    return !!url && (url.indexOf('dark') !== -1 || url.indexOf('fiord') !== -1);
+}
+function currentState() {
+    var w = innerWidth || 1024, h = innerHeight || 600, a = camera;
+    var x = Math.round(w * (0.5 + Math.min(.25, a[8] / 2) - Math.min(.25, a[7] / 2)));
+    var y = Math.round(h * (0.5 + Math.min(.32, .5 - a[6]) * a[5] / 100));
+    var zoom = a[3];
+    var level = Math.min(18, Math.max(1, Math.round(zoom)));
+    var n = Math.pow(2, level);
+    var size = 512 * Math.pow(2, zoom - level);
+    var world = n * size;
+    var bearing = (typeof a[2] === 'number' && isFinite(a[2])) ? a[2] : 0;
+    var appliedBearing = northUp ? 0 : bearing;
+    // Pure 2D foreshortening (scaleY) avoids Chromium 52 CSS-3D compositing bugs while giving a tilted look.
+    var tilt = Math.min(55, Math.max(0, a[4] || 0));
+    var center = project(a[0], a[1], world);
+    var left = center[0] - x + panDx;
+    var top = center[1] - y + panDy;
+    return { w: w, h: h, x: x, y: y, level: level, n: n, size: size, world: world,
+             bearing: bearing, appliedBearing: appliedBearing, tilt: tilt,
+             center: center, left: left, top: top, color: a[9] || '#247ae5' };
+}
+function renderRoutes(s) {
+    var html = '';
+    if (alternatives && alternatives[0].length > 0) {
+        var altLines = alternatives[0];
+        for (var r = 0; r < altLines.length; r++) {
+            html += '<polyline fill="none" stroke="' + alternatives[1] + '" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" points="' + polylinePoints(altLines[r], s) + '"/>';
+        }
+    }
+    if (line) {
+        var pts = polylinePoints(line[0], s);
+        html += '<polyline fill="none" stroke="' + line[2] + '" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" points="' + pts + '"/>';
+        html += '<polyline fill="none" stroke="' + line[1] + '" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" points="' + pts + '"/>';
+    }
+    routeSvg.innerHTML = html;
+}
+function polylinePoints(coords, s) {
+    var out = [];
+    for (var k = 0; k < coords.length; k += 2) {
+        var p = project(coords[k], coords[k + 1], s.world);
+        out.push(Math.round(p[0] - s.left) + ',' + Math.round(p[1] - s.top));
+    }
+    return out.join(' ');
+}
 function draw() {
     rafId = 0;
     if (!camera) return;
-    var w = innerWidth, h = innerHeight, a = camera;
-    var x = Math.round(w * (0.5 + Math.min(.25, a[8] / 2) - Math.min(.25, a[7] / 2)));
-    var y = Math.round(h * (0.5 + Math.min(.32, .5 - a[6]) * a[5] / 100));
-    var level = Math.min(19, Math.max(1, Math.round(a[3]) + 1)), n = Math.pow(2, level);
-    var size = 512 * Math.pow(2, a[3] - level), world = n * size;
-    var center = project(a[0], a[1], world), left = center[0] - x, top = center[1] - y;
-    var zoomChanged = level !== tileLevel || Math.abs(size - tileSize) > 0.5;
+    var s = currentState();
+    var zoomChanged = s.level !== tileLevel || Math.abs(s.size - tileSize) > 0.5;
     if (zoomChanged) {
         clearTiles();
-        tileLevel = level;
-        tileSize = size;
-        originX = Math.floor(left);
-        originY = Math.floor(top);
+        tileLevel = s.level;
+        tileSize = s.size;
+        originX = Math.floor(s.left);
+        originY = Math.floor(s.top);
         lastTx = lastTy = null;
     }
-    var tx = Math.round(originX - left), ty = Math.round(originY - top);
-    var moved = tx !== lastTx || ty !== lastTy || w !== lastW || h !== lastH || zoomChanged;
+
+    var rotDeg = Math.round(s.appliedBearing);
+    var scaleY = s.tilt > 0 ? Math.max(0.72, Math.cos(s.tilt * Math.PI / 180 * 0.65)) : 1;
+    var stageTransform = 'none';
+    if (rotDeg !== 0 && scaleY < 0.99) {
+        stageTransform = 'scale(1.18,' + (1.18 * scaleY).toFixed(3) + ') rotate(' + (-rotDeg) + 'deg)';
+    } else if (rotDeg !== 0) {
+        stageTransform = 'rotate(' + (-rotDeg) + 'deg)';
+    } else if (scaleY < 0.99) {
+        stageTransform = 'scale(1.12,' + (1.12 * scaleY).toFixed(3) + ')';
+    }
+    var stageKey = s.x + ':' + s.y + ':' + stageTransform;
+    if (stageKey !== lastStage) {
+        stage.style.webkitTransformOrigin = s.x + 'px ' + s.y + 'px';
+        stage.style.transformOrigin = s.x + 'px ' + s.y + 'px';
+        setTransform(stage, stageTransform);
+        lastStage = stageKey;
+    }
+
+    if (lastReportedBearing === null || Math.abs(rotDeg - lastReportedBearing) >= 1) {
+        lastReportedBearing = rotDeg;
+        femtoBridge.onMapEvent('bearing', String(rotDeg));
+    }
+
+    var tx = Math.round(originX - s.left), ty = Math.round(originY - s.top);
+    var moved = tx !== lastTx || ty !== lastTy || s.w !== lastW || s.h !== lastH || zoomChanged;
     if (moved) {
-        setTransform(layer, tx, ty);
+        setTransform(layer, 'translate3d(' + tx + 'px,' + ty + 'px,0)');
         lastTx = tx;
         lastTy = ty;
-        var minI = Math.floor(left / size), maxI = Math.floor((left + w) / size);
-        var minJ = Math.max(0, Math.floor(top / size)), maxJ = Math.min(n - 1, Math.floor((top + h) / size));
-        var rangeKey = level + ':' + minI + ':' + maxI + ':' + minJ + ':' + maxJ;
+
+        var pad = (rotDeg !== 0 || scaleY < 0.99) ? Math.ceil(Math.max(s.w, s.h) * 0.45) : 0;
+        var minI = Math.floor((s.left - pad) / s.size);
+        var maxI = Math.floor((s.left + s.w + pad) / s.size);
+        var minJ = Math.max(0, Math.floor((s.top - pad) / s.size));
+        var maxJ = Math.min(s.n - 1, Math.floor((s.top + s.h + pad) / s.size));
+        var rangeKey = s.level + ':' + minI + ':' + maxI + ':' + minJ + ':' + maxJ;
         if (rangeKey !== lastRange) {
             lastRange = rangeKey;
-            var tilePx = Math.ceil(size);
+            var tilePx = Math.ceil(s.size);
             for (var i = minI; i <= maxI; i++) {
                 for (var j = minJ; j <= maxJ; j++) {
-                    var key = level + '/' + i + '/' + j;
+                    var key = s.level + '/' + i + '/' + j;
                     if (!images[key]) {
                         var img = new Image();
                         img.onload = function(){
@@ -76,18 +171,19 @@ function draw() {
                             }
                         };
                         img.onerror = function(){ femtoBridge.onMapEvent('error', 'Raster tile unavailable'); };
-                        img.style.left = Math.round(i * size - originX) + 'px';
-                        img.style.top = Math.round(j * size - originY) + 'px';
+                        img.style.left = Math.round(i * s.size - originX) + 'px';
+                        img.style.top = Math.round(j * s.size - originY) + 'px';
                         img.style.width = tilePx + 'px';
                         img.style.height = tilePx + 'px';
-                        img.src = 'https://tile.openstreetmap.org/' + level + '/' + ((i % n + n) % n) + '/' + j + '.png';
+                        var wx = ((i % s.n) + s.n) % s.n;
+                        img.src = 'https://appassets.androidplatform.net/offline-tiles/' + s.level + '/' + wx + '/' + j + '.png';
                         layer.appendChild(img);
                         images[key] = { el: img, i: i, j: j };
                     }
                 }
             }
             var keys = Object.keys(images);
-            if (keys.length > 36) {
+            if (keys.length > 64) {
                 for (var idx = 0; idx < keys.length; idx++) {
                     var entry = images[keys[idx]];
                     if (entry.i < minI - 1 || entry.i > maxI + 1 || entry.j < minJ - 1 || entry.j > maxJ + 1) {
@@ -98,68 +194,137 @@ function draw() {
             }
         }
     }
-    var pinColor = a[9] || '#247ae5';
+
+    var pinX = Math.round(s.x - panDx), pinY = Math.round(s.y - panDy);
+    var pinRot = northUp ? Math.round(s.bearing) : 0;
+    var pinTransform = 'translate3d(' + pinX + 'px,' + pinY + 'px,0)' + (pinRot !== 0 ? ' rotate(' + pinRot + 'deg)' : '');
     if (pin.hidden) pin.hidden = false;
-    if (x !== lastPinX || y !== lastPinY) {
-        setTransform(pin, x, y);
-        lastPinX = x;
-        lastPinY = y;
+    if (pinTransform !== lastPin) {
+        setTransform(pin, pinTransform);
+        lastPin = pinTransform;
     }
-    if (pinColor !== lastPinColor) {
-        pin.style.background = pinColor;
-        lastPinColor = pinColor;
+    if (s.color !== lastPinColor) {
+        arrow.style.borderBottomColor = s.color;
+        lastPinColor = s.color;
     }
-    if (line) {
+
+    if (line || (alternatives && alternatives[0].length > 0)) {
         if (moved || routeDirty) {
-            if (route.hidden) route.hidden = false;
-            if (route.width !== w || route.height !== h) {
-                route.width = w;
-                route.height = h;
-                ctx = route.getContext('2d');
-            } else if (ctx) {
-                ctx.clearRect(0, 0, w, h);
-            }
-            if (ctx) {
-                ctx.beginPath();
-                ctx.lineJoin = 'round';
-                ctx.lineCap = 'round';
-                for (var k = 0; k < line[0].length; k += 2) {
-                    var p = project(line[0][k], line[0][k + 1], world);
-                    if (k === 0) ctx.moveTo(p[0] - left, p[1] - top);
-                    else ctx.lineTo(p[0] - left, p[1] - top);
-                }
-                ctx.strokeStyle = line[2];
-                ctx.lineWidth = 8;
-                ctx.stroke();
-                ctx.strokeStyle = line[1];
-                ctx.lineWidth = 5;
-                ctx.stroke();
-            }
+            renderRoutes(s);
             routeDirty = false;
         }
-    } else if (!route.hidden) {
-        route.hidden = true;
-        route.width = 0;
-        route.height = 0;
-        ctx = null;
+    } else if (routeSvg.innerHTML !== '') {
+        routeSvg.innerHTML = '';
         routeDirty = false;
     }
-    lastW = w;
-    lastH = h;
+    lastW = s.w;
+    lastH = s.h;
 }
 function scheduleDraw() {
     if (!rafId) rafId = requestAnimationFrame(draw);
 }
+function cancelLongPress() {
+    if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = 0; }
+}
+function onPointerStart(px, py) {
+    if (!camera) return;
+    dragActive = true;
+    dragMoved = false;
+    dragStartX = px;
+    dragStartY = py;
+    dragBaseDx = panDx;
+    dragBaseDy = panDy;
+    cancelLongPress();
+    longPressTimer = setTimeout(function() {
+        longPressTimer = 0;
+        if (!dragActive || dragMoved || !camera) return;
+        var s = currentState();
+        var rad = s.appliedBearing * Math.PI / 180;
+        var dx = px - s.x, dy = py - s.y;
+        var mapX = s.left + s.x + (dx * Math.cos(rad) - dy * Math.sin(rad));
+        var mapY = s.top + s.y + (dx * Math.sin(rad) + dy * Math.cos(rad));
+        var ll = unproject(mapX, mapY, s.world);
+        femtoBridge.onMapEvent('longpress', ll[0].toFixed(6) + ',' + ll[1].toFixed(6));
+    }, 550);
+}
+function onPointerMove(px, py) {
+    if (!dragActive || !camera) return;
+    var dx = px - dragStartX, dy = py - dragStartY;
+    if (!dragMoved && (dx * dx + dy * dy) > 64) {
+        dragMoved = true;
+        cancelLongPress();
+        if (following) {
+            following = false;
+            femtoBridge.onMapEvent('follow', 'false');
+        }
+    }
+    if (dragMoved) {
+        var s = currentState();
+        var rad = s.appliedBearing * Math.PI / 180;
+        var rdx = dx * Math.cos(rad) - dy * Math.sin(rad);
+        var rdy = dx * Math.sin(rad) + dy * Math.cos(rad);
+        panDx = dragBaseDx - rdx;
+        panDy = dragBaseDy - rdy;
+        lastCameraKey = '';
+        scheduleDraw();
+    }
+}
+function onPointerEnd() {
+    dragActive = false;
+    cancelLongPress();
+}
+document.addEventListener('touchstart', function(e) {
+    if (e.touches.length === 1) onPointerStart(e.touches[0].clientX, e.touches[0].clientY);
+    else onPointerEnd();
+}, false);
+document.addEventListener('touchmove', function(e) {
+    if (e.touches.length === 1) onPointerMove(e.touches[0].clientX, e.touches[0].clientY);
+}, false);
+document.addEventListener('touchend', onPointerEnd, false);
+document.addEventListener('touchcancel', onPointerEnd, false);
+document.addEventListener('mousedown', function(e) { onPointerStart(e.clientX, e.clientY); }, false);
+document.addEventListener('mousemove', function(e) { onPointerMove(e.clientX, e.clientY); }, false);
+document.addEventListener('mouseup', onPointerEnd, false);
+
 function setRoute(points, color, casing) { line = [points, color, casing]; routeDirty = true; scheduleDraw(); }
 function clearRoute() { line = null; routeDirty = true; scheduleDraw(); }
+function setRouteAlternatives(lines, color) { alternatives = [lines, color]; routeDirty = true; scheduleDraw(); }
+function clearRouteAlternatives() { alternatives = null; routeDirty = true; scheduleDraw(); }
+function setNorthUp(on) {
+    var next = !!on;
+    if (northUp === next) return;
+    northUp = next;
+    lastCameraKey = '';
+    scheduleDraw();
+}
+function setFollow(on) {
+    if (on) {
+        following = true;
+        panDx = 0;
+        panDy = 0;
+        lastCameraKey = '';
+        femtoBridge.onMapEvent('follow', 'true');
+        scheduleDraw();
+    }
+}
+function setStyleUrl(url, bg) {
+    var dark = parseDarkStyle(url, bg);
+    var nextClass = dark ? 'dark' : '';
+    if (document.body.className !== nextClass) document.body.className = nextClass;
+}
+function onHostResume() { lastCameraKey = ''; scheduleDraw(); }
 function updateCamera(lat, lon, bearing, zoom, tilt, markerPos, bottomSafe, rightSafe, leftSafe, color) {
-    // Skip scheduling a rAF when parked with unchanged camera parameters.
-    var key = lat + '|' + lon + '|' + zoom + '|' + markerPos + '|' + bottomSafe + '|' + rightSafe + '|' + leftSafe + '|' + (color || '');
+    var key = lat + '|' + lon + '|' + Math.round(bearing || 0) + '|' + zoom + '|' + Math.round(tilt || 0) + '|' +
+              markerPos + '|' + bottomSafe + '|' + rightSafe + '|' + leftSafe + '|' + (color || '') + '|' +
+              (northUp ? 1 : 0) + '|' + Math.round(panDx) + '|' + Math.round(panDy);
     if (key === lastCameraKey && !routeDirty) return;
     lastCameraKey = key;
     camera = arguments;
     scheduleDraw();
 }
-window.onresize = scheduleDraw;
-femtoBridge.onMapEvent('ready', 'raster');
+window.onresize = function() { lastCameraKey = ''; scheduleDraw(); };
+if (window.femtoBridge && femtoBridge.initialStyleUrl) {
+    setStyleUrl(femtoBridge.initialStyleUrl(), '');
+}
+femtoBridge.onMapEvent('ready', 'raster-dom');
 </script>

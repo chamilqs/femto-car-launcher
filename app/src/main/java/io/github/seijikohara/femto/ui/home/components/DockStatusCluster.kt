@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,7 +22,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -139,16 +140,32 @@ private fun EditableStatusIndicator(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val openMenuLabel = stringResource(R.string.dock_edit)
+    val tapAction =
+        when (id) {
+            DockStatusId.WIFI -> HomeAction.OpenWifiSettings
+            DockStatusId.BLUETOOTH -> HomeAction.OpenBluetoothSettings
+            else -> null
+        }
     Box(
         modifier =
             Modifier
+                .then(if (tapAction != null) Modifier.padding(vertical = 10.dp, horizontal = 4.dp) else Modifier)
                 .semantics(mergeDescendants = true) {
+                    if (tapAction != null) {
+                        onClick {
+                            onAction(tapAction)
+                            true
+                        }
+                    }
                     onLongClick(label = openMenuLabel) {
                         menuOpen = true
                         true
                     }
-                }.pointerInput(id) {
-                    detectTapGestures(onLongPress = { menuOpen = true })
+                }.pointerInput(id, onAction) {
+                    detectTapGestures(
+                        onTap = tapAction?.let { action -> { onAction(action) } },
+                        onLongPress = { menuOpen = true },
+                    )
                 },
     ) {
         StatusIndicator(id, status)

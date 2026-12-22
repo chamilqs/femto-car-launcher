@@ -308,6 +308,14 @@ class MainActivity :
                 intents.openNotificationListenerSettings()
             }
 
+            HomeEvent.OpenWifiSettings -> {
+                intents.openWifiSettings()
+            }
+
+            HomeEvent.OpenBluetoothSettings -> {
+                intents.openBluetoothSettings()
+            }
+
             // The one way the dashboard opens settings: the dock's Settings
             // button, and the update prompt's "Update" with startUpdate.
             is HomeEvent.OpenInAppSettings -> {

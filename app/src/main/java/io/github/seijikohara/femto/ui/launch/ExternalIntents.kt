@@ -81,6 +81,20 @@ internal class ExternalIntents(
         tryStart(intent)
     }
 
+    fun openWifiSettings() {
+        val intent =
+            Intent(Settings.ACTION_WIFI_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        tryStart(intent)
+    }
+
+    fun openBluetoothSettings() {
+        val intent =
+            Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (!tryStart(intent)) openSystemSettings()
+    }
+
     fun openDocument(document: SettingsDocument) {
         val url =
             when (document) {

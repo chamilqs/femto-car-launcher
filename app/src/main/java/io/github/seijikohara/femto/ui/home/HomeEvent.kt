@@ -59,6 +59,12 @@ internal sealed interface HomeEvent {
     /** Open the system "Notification listener access" settings so the user can grant our NLS. */
     data object OpenNotificationListenerSettings : HomeEvent
 
+    /** Open the system Wi-Fi settings screen (dock Wi-Fi indicator tap). */
+    data object OpenWifiSettings : HomeEvent
+
+    /** Open the system Bluetooth settings screen (dock Bluetooth indicator tap). */
+    data object OpenBluetoothSettings : HomeEvent
+
     /**
      * Open the in-app settings screen (units, theme, font, system links). With
      * [startUpdate] (the update prompt's "Update") it opens on the Updates

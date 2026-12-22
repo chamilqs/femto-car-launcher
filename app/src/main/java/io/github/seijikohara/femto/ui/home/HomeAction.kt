@@ -90,6 +90,10 @@ internal sealed interface HomeAction {
 
     data object OpenSettings : HomeAction
 
+    data object OpenWifiSettings : HomeAction
+
+    data object OpenBluetoothSettings : HomeAction
+
     /**
      * The update prompt's "Later" (or its dismissal) for build [versionCode]:
      * the prompt never asks about it again, while the dock's dot and Settings

@@ -403,6 +403,14 @@ internal class HomeViewModel(
                 mutableEvents.tryEmit(HomeEvent.OpenInAppSettings())
             }
 
+            HomeAction.OpenWifiSettings -> {
+                mutableEvents.tryEmit(HomeEvent.OpenWifiSettings)
+            }
+
+            HomeAction.OpenBluetoothSettings -> {
+                mutableEvents.tryEmit(HomeEvent.OpenBluetoothSettings)
+            }
+
             is HomeAction.UpdateLater -> {
                 updateOffer.answer(action.versionCode)
             }
